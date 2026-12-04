@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   chartOf,
   checkModel,
@@ -15,6 +15,19 @@ import {
   judgedMutants,
   mutantsOf,
 } from './check.js'
+
+// checkOptions records the options of each tla-ts check, which still runs.
+const checkOptions = vi.hoisted(() => [] as { livenessCheck?: string }[])
+vi.mock('tla-ts', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('tla-ts')>()
+  return {
+    ...mod,
+    check: (options: Parameters<typeof mod.check>[0]) => {
+      checkOptions.push(options)
+      return mod.check(options)
+    },
+  }
+})
 
 const testdata = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -80,6 +93,21 @@ describe('aptre-tla', () => {
     })
     // A spec that uses < without EXTENDS Naturals is told which module to add.
     expect(results['Counter.cfg'].error).toMatch(/\(add EXTENDS Naturals\)$/)
+  })
+
+  it('checks liveness once on the finished graph', async () => {
+    // A periodic liveness check runs on a wall-clock timer and races the
+    // search for the verdict, so a model's result would depend on the host.
+    const model = [...findModels(testdata)].find(
+      (m) => path.basename(m.config) === 'Counter.cfg',
+    )
+    expect(model).toBeDefined()
+    checkOptions.length = 0
+    await checkModel(model!)
+    expect(checkOptions.length).toBeGreaterThan(0)
+    expect(checkOptions.map((o) => o.livenessCheck)).toEqual(
+      checkOptions.map(() => 'final'),
+    )
   })
 
   it('kills each listed mutant and fails one that survives or goes stale', async () => {
