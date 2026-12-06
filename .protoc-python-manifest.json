@@ -1,0 +1,21 @@
+{
+  "version": 3,
+  "runs": {
+    "048e21e2c49bbbd9646edf996267bc11f8bc235deca8ef4472f0116c67b203d4": {
+      "protocFlagsHash": "641054ce8cacc6009c9e5e7b7a0f04a99a13b3f78d4959e5ee499fe353b65951",
+      "toolVersions": "protoc=embedded,generator=exe:bac751aec71f2a8ed3d9b04ccee31be5607e2703ca6da502f054dcc59b6e481d,protobuf-es-lite=1.2.6,uv.lock=7cadaf5ab5e72b3729b829e4669128502a3400d3950bea40984a0c7e2ea84333",
+      "packages": {
+        "github.com/aperturerobotics/common/typeid": {
+          "hash": "5c935465dd59151c8d2ec7b8e4bd299192f97fde498d7a5e911f2a75bc9c0cc8",
+          "generatedFiles": [
+            "typeid/typeid_pb2.py",
+            "typeid/typeid_pb2.pyi"
+          ],
+          "protoFiles": [
+            "typeid/typeid.proto"
+          ]
+        }
+      }
+    }
+  }
+}

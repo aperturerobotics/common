@@ -28,3 +28,7 @@ debug.test*
 /vendor/
 .opencode/tool-output
 /aptre
+# Python tooling
+/.venv
+__pycache__/
+*.egg-info/
