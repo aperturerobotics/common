@@ -200,6 +200,13 @@ build host. A config that breaks no rule prints `sim`, never `pass`, with the
 seed that repeats the run; `-seed N` picks it. A simulation judges no mutant
 and no chart.
 
+A model written in TypeScript, `Foo.tla.ts`, is checked by tla-ts: top-level
+`let` bindings are the state, exported functions the actions and exported
+predicates the invariants. It can import the real code under test, such as a
+reducer, which runs inside the check, so a change to that code that breaks a
+rule fails the model. The file is its own config. Its imports must resolve
+under Node's resolver, which ignores tsconfig `paths`.
+
 ## How It Works
 
 The `aptre` tool orchestrates code generation using embedded WebAssembly:

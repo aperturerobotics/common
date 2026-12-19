@@ -29,6 +29,7 @@ describe('aptre-tla', () => {
       { ok: boolean; rule?: string; trace?: string[]; error?: string }
     > = {}
     for (const model of findModels(testdata)) {
+      if (model.spec.endsWith('.tla.ts')) continue
       const r = await checkModel(model)
       expect(r.ms).toBeLessThan(1000)
       results[path.basename(model.config)] = r
@@ -82,6 +83,26 @@ describe('aptre-tla', () => {
     // A spec that uses < without EXTENDS Naturals is told which module to add.
     expect(results['Counter.cfg'].error).toMatch(/\(add EXTENDS Naturals\)$/)
   })
+
+  it('checks a TypeScript model through the code it imports', async () => {
+    const dir = path.join(testdata, 'typescript')
+    const models = [...findModels(dir)]
+    expect(models.map((m) => path.basename(m.config))).toEqual([
+      'door-stays-shut.tla.ts',
+      'door.tla.ts',
+    ])
+    expect(models.every((m) => m.spec === m.config)).toBe(true)
+    expect(mutantsOf(models[1].spec)).toEqual([])
+    const door = await checkModel(models[1])
+    expect(door).toMatchObject({ ok: true, status: 'ok', states: 3 })
+    const shut = await checkModel(models[0])
+    expect(shut).toMatchObject({ ok: false, rule: 'staysShut' })
+    expect(shut.trace?.map((l) => l.split(':')[0])).toEqual([
+      '1. Init',
+      '2. press',
+      '3. press',
+    ])
+  }, 60_000)
 
   it('gives the same result on more workers', async () => {
     // CI checks with -workers N; the verdict and counts must not depend on it.

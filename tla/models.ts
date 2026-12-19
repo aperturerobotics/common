@@ -43,7 +43,8 @@ export type Unmatched = (config: string, fix: string) => void
 // modelsInDir yields the Models whose configs sit directly in dir and passes
 // each config that belongs to no spec beside it to unmatched, so that a check
 // never skips it in silence. A config directly in a testdata
-// directory is a config mutant, not a Model.
+// directory is a config mutant, not a Model. A model written in TypeScript,
+// Foo.tla.ts, is its own config.
 function* modelsInDir(
   dir: string,
   names: string[],
@@ -54,6 +55,11 @@ function* modelsInDir(
     .filter((n) => n.endsWith('.tla'))
     .map((n) => n.slice(0, -4))
   for (const name of [...names].sort()) {
+    if (name.endsWith('.tla.ts')) {
+      const file = path.join(dir, name)
+      yield { spec: file, config: file }
+      continue
+    }
     if (!name.endsWith('.cfg')) continue
     const config = path.join(dir, name)
     const stem = stemOf(name, stems)
@@ -79,6 +85,7 @@ function namingFix(cfg: string, stems: string[]): string {
 // findModels yields every Model under target, a directory, a .tla or a .cfg,
 // and passes each config under target that belongs to no spec to unmatched.
 // A .tla target reports no config: one beside it may belong to another spec.
+// A .tla.ts target is one model.
 export function* findModels(
   target: string,
   unmatched?: Unmatched,

@@ -35,6 +35,10 @@
 // unchecked unless a line \* deadlock: <reason> says why a state with no next
 // step is fine, since such a config passes a model that can get stuck.
 //
+// A model written in TypeScript, Foo.tla.ts, is checked by tla-ts, which
+// compiles it to TLA+ and runs the code it imports inside the spec (see
+// typescript.ts). It needs no config and has no mutants or chart.
+//
 // Every result carries its state counts, so a baseline and a simpler design
 // can be compared over the same bounds; -json prints one object per result.
 
@@ -53,6 +57,7 @@ import {
   sharedModulesDir,
   type Unmatched,
 } from './models.js'
+import { checkTsModel, isTsModel } from './typescript.js'
 
 export {
   configMutantsOf,
@@ -277,6 +282,7 @@ export async function checkModel(
   onProgress?: (progress: Progress) => void,
   simulate?: Simulate,
 ): Promise<ModelResult> {
+  if (isTsModel(model)) return checkTsModel(model, workers, simulate)
   const unexplained = unexplainedDeadlockOff(
     fs.readFileSync(model.config, 'utf8'),
   )
@@ -463,8 +469,9 @@ export interface MutantResult extends ModelResult {
 }
 
 // mutantsOf returns the mutants listed beside spec, Foo.mutants.json for
-// Foo.tla, or none.
+// Foo.tla, or none. A model written in TypeScript has none.
 export function mutantsOf(spec: string): Mutant[] {
+  if (!spec.endsWith('.tla')) return []
   const file = spec.slice(0, -'.tla'.length) + '.mutants.json'
   return fs.existsSync(file)
     ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Mutant[])
@@ -577,7 +584,8 @@ const usage = `usage: aptre-tla [-json] [-workers N] [-simulate N [-seed N]] [pa
        aptre-tla chart [path...]
 
 Checks every TLA+ spec with a .cfg beside it under each path (default: the
-working directory), that the chart of each spec with a Foo.view.ts is current,
+working directory) and every model written in TypeScript as Foo.tla.ts, that
+the chart of each spec with a Foo.view.ts is current,
 and that each mutant in Foo.mutants.json, and each config mutant in testdata/
 beside the spec, breaks its expected rule. A .cfg that pairs with no spec, as
 Foo.cfg or Foo-<variant>.cfg beside Foo.tla, fails the run. A config mutant names its rule in a
@@ -596,7 +604,8 @@ TLA_MUTANT_TRACES=1 also prints each killing trace. chart writes the charts.
 -simulate N walks N random behaviours of at most 100 steps for each config
 instead of every state, a quick smoke check before a long exhaustive run. It
 prints sim, never pass, for a config that broke no rule, with the seed that
-repeats the run; -seed N picks the seed. It judges no mutant and no chart.
+repeats the run; -seed N picks the seed. It judges no mutant and no chart,
+and checks a Foo.tla.ts model in full.
 
 A search that runs past a minute prints a progress line to stderr every 60 s
 naming it and its running time. SIGINT and SIGTERM stop the checker too.
