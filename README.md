@@ -166,8 +166,9 @@ go run github.com/aperturerobotics/common/cmd/aptre@latest generate --verbose
 
 `aptre-tla` checks TLA+ specs with the native
 [everystate](https://github.com/mattzcarey/everystate) model checker, with no
-Java. State charts are drawn with [tla-ts](https://github.com/aidenybai/tla-ts). A spec `Foo.tla` is checked once per model config
-beside it: `Foo.cfg` and each `Foo-<variant>.cfg`. A `.tla` with no config is a
+Java. State charts are drawn with [tla-ts](https://github.com/aidenybai/tla-ts)
+(the `tla` package). A spec `Foo.tla` is checked once per model config beside
+it: `Foo.cfg` and each `Foo-<variant>.cfg`. A `.tla` with no config is a
 helper module. Module names resolve from the spec's directory, then from the
 shared modules in `tla/`:
 

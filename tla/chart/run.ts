@@ -29,7 +29,7 @@ import {
   type TraceStep,
   type Value as TlaValue,
   type Violation,
-} from 'tla-ts'
+} from 'tla'
 import { type Model, moduleLoader } from '../models.js'
 import { readConfig } from './frontends/config.js'
 import { parseValue } from './frontends/value.js'
