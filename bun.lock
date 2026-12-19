@@ -6,6 +6,7 @@
       "name": "@aptre/common",
       "dependencies": {
         "@aptre/protobuf-es-lite": "1.2.6",
+        "everystate": "0.4.9",
         "starpc": "^0.52.3",
         "tla-ts": "0.0.10",
         "vitest": "^5.1.0",
@@ -410,6 +411,8 @@
     "event-iterator": ["event-iterator@2.0.0", "", {}, "sha512-KGft0ldl31BZVV//jj+IAIGCxkvvUkkON+ScH6zfoX+l+omX6001ggyRSpI0Io2Hlro0ThXotswCtfzS8UkIiQ=="],
 
     "eventemitter3": ["eventemitter3@5.0.1", "", {}, "sha512-GWkBvjiSZK87ELrYOSESUYeVIc9mvLLf/nXalMOS5dYrgZq9o5OVkbZAVM06CVxYsCwH9BDZFPlQTlPA1j4ahA=="],
+
+    "everystate": ["everystate@0.4.9", "", { "bin": { "everystate": "bin/everystate.mjs" } }, "sha512-L0qtdtT3mAu94x6BoMWHFsdwdEcomVu50xlbEG44Z0yQ05Jjty4PEGhRmKRmPL0xg+GyTScE0S2hBYwKdB8jCw=="],
 
     "expand-tilde": ["expand-tilde@2.0.2", "", { "dependencies": { "homedir-polyfill": "^1.0.1" } }, "sha512-A5EmesHW6rfnZ9ysHQjPdJRni0SRar0tjtG5MNtm9n5TUvsYU8oozprtRD4AqHxcZWWlVuAmQo2nWKfN9oyjTw=="],
 

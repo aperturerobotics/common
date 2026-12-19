@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   chartOf,
   checkModel,
@@ -16,19 +16,6 @@ import {
   mutantsOf,
   unexplainedDeadlockOff,
 } from './check.js'
-
-// checkOptions records the options of each tla-ts check, which still runs.
-const checkOptions = vi.hoisted(() => [] as { livenessCheck?: string }[])
-vi.mock('tla-ts', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('tla-ts')>()
-  return {
-    ...mod,
-    check: (options: Parameters<typeof mod.check>[0]) => {
-      checkOptions.push(options)
-      return mod.check(options)
-    },
-  }
-})
 
 const testdata = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -79,15 +66,15 @@ describe('aptre-tla', () => {
       rule: 'EveryButtonWorks',
       trace: [
         '1. Init: refused = {}, challenge = "open"',
-        '2. Press("mira","accept"): refused = {<<"mira", "accept">>}',
+        '2. Press: refused = {<<"mira", "accept">>}',
       ],
     })
     expect(results['ChallengeCard-shared.cfg']).toMatchObject({
       ok: false,
       rule: 'ChallengerCanWithdraw',
     })
-    // A rule on constants alone throws in tla-ts; it still names the rule, and
-    // Surface resolves from the shared modules.
+    // A rule on constants alone fails before the search; it still names the
+    // rule, and Surface resolves from the shared modules.
     expect(results['MapPicker-all.cfg']).toMatchObject({
       ok: false,
       rule: 'EveryShownActionWorks',
@@ -96,19 +83,20 @@ describe('aptre-tla', () => {
     expect(results['Counter.cfg'].error).toMatch(/\(add EXTENDS Naturals\)$/)
   })
 
-  it('checks liveness once on the finished graph', async () => {
-    // A periodic liveness check runs on a wall-clock timer and races the
-    // search for the verdict, so a model's result would depend on the host.
+  it('gives the same result on more workers', async () => {
+    // CI checks with -workers N; the verdict and counts must not depend on it.
     const model = [...findModels(testdata)].find(
-      (m) => path.basename(m.config) === 'Counter.cfg',
+      (m) => path.basename(m.config) === 'Worker.cfg',
     )
     expect(model).toBeDefined()
-    checkOptions.length = 0
-    await checkModel(model!)
-    expect(checkOptions.length).toBeGreaterThan(0)
-    expect(checkOptions.map((o) => o.livenessCheck)).toEqual(
-      checkOptions.map(() => 'final'),
-    )
+    const one = await checkModel(model!, undefined, 1)
+    const four = await checkModel(model!, undefined, 4)
+    expect(four).toMatchObject({
+      ok: one.ok,
+      states: one.states,
+      generated: one.generated,
+      depth: one.depth,
+    })
   })
 
   it('kills each listed mutant and fails one that survives or goes stale', async () => {
@@ -142,6 +130,13 @@ describe('aptre-tla', () => {
       replace: [['no such text', '']],
     })
     expect(stale).toMatchObject({ verdict: 'stale', rule: 'stale' })
+    // A spec named relative to the working directory, as on the command line,
+    // still finds the modules beside it.
+    const relative = await checkMutant(
+      path.relative(process.cwd(), spec),
+      mutantsOf(spec)[0],
+    )
+    expect(relative.verdict).toBe('kill')
   })
 
   it('judges each config mutant in testdata by its expect line', async () => {
@@ -154,6 +149,12 @@ describe('aptre-tla', () => {
           ? undefined
           : (await checkMutant(spec, mutant)).verdict
     }
+    // A liveness counterexample that stops in its last state says so.
+    const unfair = configMutantsOf(spec).find((m) =>
+      m.config.endsWith('Worker-unfair.cfg'),
+    )
+    const stops = await checkMutant(spec, configMutant(unfair!))
+    expect(stops.trace?.at(-1)).toBe('10. Stuttering')
     // An error checks nothing, so it is never a kill, and a mutant with no
     // expect line is left for the command to fail unchecked.
     expect(verdicts).toEqual({

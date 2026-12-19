@@ -159,13 +159,14 @@ go run github.com/aperturerobotics/common/cmd/aptre@latest generate --verbose
 | `fix`              | Run golangci-lint with --fix                       |
 | `test`             | Run go test                                        |
 | `test --browser`   | Run tests in browser with WebAssembly              |
-| `format`           | Format Go code with gofmt                        |
+| `format`           | Format Go code with gofmt                          |
 | `outdated`         | Show outdated dependencies                         |
 
 ## TLA+ Specs
 
-`aptre-tla` checks TLA+ specs with [tla-ts](https://github.com/aidenybai/tla-ts),
-in Node or Bun with no Java. A spec `Foo.tla` is checked once per model config
+`aptre-tla` checks TLA+ specs with the native
+[everystate](https://github.com/mattzcarey/everystate) model checker, with no
+Java. State charts are drawn with [tla-ts](https://github.com/aidenybai/tla-ts). A spec `Foo.tla` is checked once per model config
 beside it: `Foo.cfg` and each `Foo-<variant>.cfg`. A `.tla` with no config is a
 helper module. Module names resolve from the spec's directory, then from the
 shared modules in `tla/`:
@@ -186,18 +187,11 @@ line, and the command exits 1. Projects add it to their check script as
 `"check:tla": "aptre-tla"`. The `@aptre/common/tla` export offers `findModels`
 and `checkModel` for tools such as commit hooks.
 
-A long search prints a progress line to stderr every 60 s with its states,
-depth, queue, memory and RSS; SIGINT and SIGTERM print the last one before
-exiting, so a stopped run shows how far it got. Two variables bound a large run:
-
-```bash
-# Spill the queue to a disk, not a RAM-backed /tmp, and stop past 24 GiB
-TLA_SPILL=/var/tmp TLA_LIMIT_MIB=24576 bunx aptre-tla pkg/foo/Foo.tla
-```
-
-`TLA_SPILL` sets where the checker spills its queue (default: the temporary
-directory); the run removes its spill on exit. `TLA_LIMIT_MIB` stops the run,
-with exit code 1, once RSS plus spilled bytes pass that many MiB.
+A check that runs past a minute prints a progress line to stderr every 60 s
+naming it and its running time; SIGINT and SIGTERM stop the checker too.
+`TLA_LIMIT_MIB` fails a check that needs more memory than that many MiB.
+`EVERYSTATE_BINARY` names a checker binary to run instead of the one the
+`everystate` package ships for the platform.
 
 ## How It Works
 

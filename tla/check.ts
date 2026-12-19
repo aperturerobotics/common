@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks TLA+ specs with tla-ts.
+// Checks TLA+ specs with the everystate model checker, one run per config.
 //
 // A spec is checked once per model config beside it: Foo.tla pairs with
 // Foo.cfg and with each Foo-<variant>.cfg in the same directory. A .cfg that
@@ -40,10 +40,10 @@
 
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { isMainThread } from 'node:worker_threads'
-import { check, formatValue, type TraceStep } from 'tla-ts'
+import { type EsRun, type EsStep, runEverystate } from './everystate.js'
 import {
   configMutantsOf,
   findConfigMutants,
@@ -53,7 +53,6 @@ import {
   sharedModulesDir,
   type Unmatched,
 } from './models.js'
-import { startRunner, type Runner } from './runner.js'
 
 export {
   configMutantsOf,
@@ -71,8 +70,10 @@ export interface ModelResult extends Model {
   // model could not be checked.
   ok: boolean
   ms: number
-  // status is the tla-ts status, or error when the model could not be
-  // checked; a rule false on constants alone counts as invariant-violation.
+  // status is everystate's status (ok, invariant, property, deadlock and
+  // so on), unwitnessed for a _POSSIBLE goal no state reached, or error when
+  // the model could not be checked; a rule false on constants alone counts as
+  // invariant-violation.
   status: string
   // states, generated and depth count the distinct states, the generated
   // states and the longest shortest path of the search.
@@ -82,7 +83,7 @@ export interface ModelResult extends Model {
   // collision estimates the chance that two distinct states shared a 64-bit
   // fingerprint, so that the search skipped one, as TLC estimates it.
   collision: Collision
-  // rule names the broken invariant or property, or the tla-ts status. A
+  // rule names the broken invariant or property, or the status. A
   // broken temporal formula shows its text and module.
   rule?: string
   // trace is the shortest path to the broken rule, one line per state.
@@ -91,17 +92,10 @@ export interface ModelResult extends Model {
   error?: string
 }
 
-// Progress is how far a long search has got, reported every 60 s: its counts,
-// and, from a checker that measures them, the bytes its seen states take and
-// the bytes and states of the queue it spilled to disk.
+// Progress is how long a search has run, reported every 60 s while it runs:
+// the checker reports no counts until it finishes.
 export interface Progress {
-  distinctStates: number
-  generatedStates: number
-  depth: number
-  queuedStates: number
-  seenBytes?: number
-  spillBytes?: number
-  spillStates?: number
+  ms: number
 }
 
 // Collision holds TLC's two estimates of a fingerprint collision: calculated
@@ -171,19 +165,16 @@ async function staleChart(model: Model): Promise<string | undefined> {
   return undefined
 }
 
-// sourceRange matches the source position tla-ts appends to a step label.
-const sourceRange = / line \d+, col \d+ to line \d+, col \d+ of module \w+$/
-
-// constantRule matches the error tla-ts throws for a rule that depends on no
-// variable and is false, which TLC reports as a violation.
+// constantRule matches the setup error for a rule that depends on no variable
+// and is false, which TLC reports as a violation.
 const constantRule = /^The invariant of (\w+) is equal to FALSE$/
 
-// location matches the name tla-ts gives a broken temporal formula, such as a
+// location matches the name the checker gives a broken temporal formula, such as a
 // refinement's [][Next]_vars: only its source range.
 const location =
   /^line (\d+), col (\d+) to line (\d+), col (\d+) of module (\w+)$/
 
-// ruleName names a broken rule. A rule tla-ts names by its source range shows
+// ruleName names a broken rule. A rule the checker names by its source range shows
 // the formula's text and its module instead.
 function ruleName(
   name: string,
@@ -203,10 +194,12 @@ function ruleName(
   return `${lines.join(' ').replace(/\s+/g, ' ')} (${module} line ${l1})`
 }
 
-// missingSymbol matches the error tla-ts throws for an operator no module in
-// scope defines.
-const missingSymbol =
-  /Could not find declaration or definition of symbol '([^']+)'/
+// possibleRule matches the failure of a _POSSIBLE goal that no state reached,
+// naming the goal.
+const possibleRule = /^The _POSSIBLE predicate (\w+) /
+
+// missingSymbol matches the error for an operator no module in scope defines.
+const missingSymbol = /^Unknown operator: `([^']+)'/
 
 // standardModule names the standard module that defines each operator a spec
 // most often uses without extending it.
@@ -241,29 +234,28 @@ function explain(error: string): string {
   return module ? `${error} (add EXTENDS ${module})` : error
 }
 
-// describeTrace renders each state of a trace: its step label, then the
-// variables that changed from the state before. loopStart marks where the
-// cycle of a liveness counterexample begins.
-function describeTrace(trace: TraceStep[], loopStart?: number): string[] {
+// describeTrace renders each state of a trace: the action that reached it,
+// then the variables that changed from the state before. A liveness
+// counterexample ends in a cycle: loopTo marks the state it returns to, or is
+// -1 when the behaviour stutters in its last state, as TLC prints it.
+function describeTrace(trace: EsStep[], loopTo?: number): string[] {
   let prev: Record<string, string> = {}
-  return trace.map((step, i) => {
-    const cur: Record<string, string> = {}
-    for (const [k, v] of Object.entries(step.state)) cur[k] = formatValue(v)
+  const lines = trace.map((step, i) => {
+    const cur = step.state
     const changed = Object.keys(cur).filter((k) => cur[k] !== prev[k])
     prev = cur
-    const label =
-      i === 0
-        ? 'Init'
-        : (step.label ?? step.action ?? 'Next').replace(sourceRange, '')
-    const loop = i === loopStart ? '  <- loop starts here' : ''
+    const label = i === 0 ? 'Init' : (step.action ?? 'Next')
+    const loop = i === loopTo ? '  <- loop starts here' : ''
     return `${i + 1}. ${label}: ${changed.map((k) => `${k} = ${cur[k]}`).join(', ')}${loop}`
   })
+  if (loopTo === -1) lines.push(`${trace.length + 1}. Stuttering`)
+  return lines
 }
 
 // checkModel checks one Model and, when its spec has a view, that its committed
-// chart is current. A model tla-ts cannot check, such as one whose config names
+// chart is current. A model the checker cannot check, such as one whose config names
 // a rule that depends on no variable, is reported as failed with its error
-// rather than thrown. onProgress receives the search's progress every 60 s.
+// rather than thrown. onProgress is called every 60 s while the search runs.
 export async function checkModel(
   model: Model,
   shared = sharedModulesDir(),
@@ -274,13 +266,7 @@ export async function checkModel(
     fs.readFileSync(model.config, 'utf8'),
   )
   if (unexplained) return unchecked(model, 'deadlock', unexplained)
-  const r = await checkSource(
-    model,
-    fs.readFileSync(model.spec, 'utf8'),
-    shared,
-    workers,
-    onProgress,
-  )
+  const r = await checkSource(model, undefined, shared, workers, onProgress)
   const stale = await staleChart(model)
   if (stale === undefined) return r
   return {
@@ -327,11 +313,12 @@ function unchecked(model: Model, rule: string, error: string): ModelResult {
   }
 }
 
-// checkSource checks one Model's rules over source, the spec's text or a
-// mutant of it.
+// checkSource checks one Model's rules over its spec or, given source, over a
+// mutant of it. A mutant's text is written beside nothing else, into a new
+// directory, and the spec's own directory is searched for modules after it.
 async function checkSource(
   model: Model,
-  source: string,
+  source: string | undefined,
   shared: string,
   workers: number,
   onProgress?: (progress: Progress) => void,
@@ -344,59 +331,79 @@ async function checkSource(
     depth: 0,
     collision: { calculated: 0 },
   }
+  const failed = (status: string, rule: string, error: string) => ({
+    ...model,
+    ...empty,
+    ok: false,
+    ms: performance.now() - start,
+    status,
+    rule,
+    error,
+  })
+  const dir =
+    source === undefined
+      ? undefined
+      : fs.mkdtempSync(path.join(os.tmpdir(), 'aptre-tla-'))
+  let run: EsRun
   try {
-    const result = await check({
-      source,
-      config: fs.readFileSync(model.config, 'utf8'),
-      loadModule,
+    let spec = model.spec
+    if (dir !== undefined && source !== undefined) {
+      spec = path.join(dir, path.basename(model.spec))
+      fs.writeFileSync(spec, source)
+    }
+    const limit = Number(process.env.TLA_LIMIT_MIB)
+    run = await runEverystate({
+      spec,
+      config: model.config,
+      library:
+        dir === undefined ? [shared] : [path.dirname(model.spec), shared],
       workers,
-      // A periodic liveness check runs on a wall-clock timer, so on a config
-      // with both a temporal property and a safety rule it would race the
-      // search for the verdict. Checking liveness once on the finished graph
-      // reports the first safety failure in breadth-first order, so a run's
-      // verdict, and a mutant's kill or MISS, depends on the model alone.
-      livenessCheck: 'final',
-      onProgress: (p) => {
-        if (p.kind === 'progress') onProgress?.(p.statistics as Progress)
-      },
+      limitMiB: limit > 0 ? Math.floor(limit) : undefined,
+      onTick: onProgress && ((ms) => onProgress({ ms })),
     })
-    const r = {
-      ...model,
-      ms: performance.now() - start,
-      status: result.status,
-      states: result.distinctStates,
-      generated: result.generatedStates,
-      depth: result.depth,
-      collision: collisionOf(
-        result.distinctStates,
-        result.generatedStates,
-        result.fingerprintDistance,
-      ),
-    }
-    if (result.status === 'success') return { ...r, ok: true }
-    const v = result.violation
-    return {
-      ...r,
-      ok: false,
-      rule: v ? ruleName(v.name, source, loadModule) : result.status,
-      trace: describeTrace(
-        v?.trace ?? result.failure?.trace ?? [],
-        v?.loopStart,
-      ),
-      error: v?.message ?? result.failure?.message,
-    }
   } catch (err) {
-    const error = explain(err instanceof Error ? err.message : String(err))
-    const rule = constantRule.exec(error)?.[1]
-    return {
-      ...model,
-      ...empty,
-      ok: false,
-      ms: performance.now() - start,
-      status: rule ? 'invariant-violation' : 'error',
-      rule: rule ?? 'error',
-      error,
-    }
+    return failed(
+      'error',
+      'error',
+      err instanceof Error ? err.message : String(err),
+    )
+  } finally {
+    if (dir !== undefined) fs.rmSync(dir, { recursive: true, force: true })
+  }
+  const j = run.result
+  const message = j?.message ?? run.output
+  const unwitnessed = possibleRule.exec(message)?.[1]
+  const constant = constantRule.exec(message)?.[1]
+  if (constant) return failed('invariant-violation', constant, message)
+  if (
+    !j ||
+    (!unwitnessed && (j.status === 'error' || j.status === 'setup-error'))
+  )
+    return failed(
+      'error',
+      'error',
+      explain(message || `everystate exited with code ${run.code}`),
+    )
+  const states = j.distinct ?? 0
+  const generated = j.generated ?? 0
+  const r = {
+    ...model,
+    ms: performance.now() - start,
+    status: unwitnessed ? 'unwitnessed' : j.status,
+    states,
+    generated,
+    depth: j.depth ?? 0,
+    collision: collisionOf(states, generated),
+  }
+  if (run.code === 0 && j.status === 'ok') return { ...r, ok: true }
+  const text = source ?? fs.readFileSync(model.spec, 'utf8')
+  return {
+    ...r,
+    ok: false,
+    rule:
+      unwitnessed ?? (j.name ? ruleName(j.name, text, loadModule) : j.status),
+    trace: describeTrace(j.trace ?? [], j.loopTo),
+    error: j.message,
   }
 }
 
@@ -486,8 +493,8 @@ function applyMutant(source: string, mutant: Mutant): string {
 }
 
 // checkMutant checks one mutant of spec. A run that errors or checks no state
-// tested nothing, so it is an ERROR and never a kill. onProgress receives the
-// search's progress every 60 s.
+// tested nothing, so it is an ERROR and never a kill. onProgress is called
+// every 60 s while the search runs.
 export async function checkMutant(
   spec: string,
   mutant: Mutant,
@@ -558,11 +565,11 @@ state counts of every result, its calculated and observed chance of a
 fingerprint collision, and the shortest trace to each broken rule;
 TLA_MUTANT_TRACES=1 also prints each killing trace. chart writes the charts.
 
-A search that runs past a few seconds prints a progress line to stderr every
-60 s: its states, depth, queue, memory and RSS. SIGINT and SIGTERM print the
-last one before exiting. The checker spills its queue under TLA_SPILL (default:
-the temporary directory) and the run removes it on exit; TLA_LIMIT_MIB stops
-the run, with exit code 1, once RSS plus spilled bytes pass that many MiB.
+A search that runs past a minute prints a progress line to stderr every 60 s
+naming it and its running time. SIGINT and SIGTERM stop the checker too.
+TLA_LIMIT_MIB fails a check that needs more than that many MiB.
+EVERYSTATE_BINARY names the checker binary to run instead of the one the
+everystate package ships.
 Exits 1 when a model fails or a mutant is not a kill, and 2 when the arguments are
 wrong, such as a missing path or a spec file with no config beside it. A
 directory with no models passes.`
@@ -635,19 +642,19 @@ async function main(args: string[]): Promise<number> {
     return usageError('-workers takes a positive integer')
   const limit = Number(process.env.TLA_LIMIT_MIB ?? Infinity)
   if (!(limit > 0)) return usageError('TLA_LIMIT_MIB takes a positive number')
-  const shared = sharedModulesDir()
-  const runner = startRunner(shared, workers, limit * 1024 * 1024)
-  try {
-    return await checkAll(runner, json, targets)
-  } finally {
-    await runner.close()
-  }
+  return checkAll(sharedModulesDir(), workers, json, targets)
 }
 
-// checkAll checks every Model and mutant under targets through runner and
-// prints one line per result.
+// ticker prints a line to stderr every 60 s while the check of name runs, so
+// a job log shows what a long or stopped run was doing.
+const ticker = (name: string) => (p: Progress) =>
+  console.error(`progress  ${name}  ${(p.ms / 1000).toFixed(0)}s`)
+
+// checkAll checks every Model and mutant under targets and prints one line
+// per result.
 async function checkAll(
-  runner: Runner,
+  shared: string,
+  workers: number,
   json: boolean,
   targets: string[],
 ): Promise<number> {
@@ -693,7 +700,7 @@ async function checkAll(
       checked.add(path.resolve(model.config))
       if (!byConfig) whole.add(model.spec)
       const name = path.relative('.', model.config)
-      const r = await runner.checkModel(model, name)
+      const r = await checkModel(model, shared, workers, ticker(name))
       printResult(json, r, name)
       if (!r.ok) failed++
     }
@@ -706,7 +713,7 @@ async function checkAll(
     for (const mutant of judgedMutants(spec, checked)) {
       mutants++
       const name = `${path.relative('.', spec)} mutant "${mutant.name}"`
-      const r = await runner.checkMutant(spec, mutant, name)
+      const r = await checkMutant(spec, mutant, shared, workers, ticker(name))
       printResult(json, r, name)
       if (r.verdict !== 'kill') failed++
     }
@@ -718,7 +725,7 @@ async function checkAll(
     const r =
       mutant.expect === undefined
         ? unjudged(model, mutant, 'ERROR', 'no \\* expect: <Rule> line')
-        : await runner.checkMutant(model.spec, mutant, name)
+        : await checkMutant(model.spec, mutant, shared, workers, ticker(name))
     printResult(json, r, name)
     if (r.verdict !== 'kill') failed++
   }
@@ -757,7 +764,6 @@ async function writeCharts(args: string[]): Promise<number> {
 }
 
 if (
-  isMainThread &&
   process.argv[1] &&
   fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
