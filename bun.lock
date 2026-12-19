@@ -8,7 +8,7 @@
         "@aptre/protobuf-es-lite": "1.2.6",
         "everystate": "0.4.13",
         "starpc": "^0.52.3",
-        "tla": "0.0.22",
+        "tla": "0.0.21",
         "vitest": "^5.1.0",
       },
       "devDependencies": {
@@ -618,7 +618,7 @@
 
     "tinypool": ["tinypool@2.2.0", "", {}, "sha512-jBrmx4lYmaC9k/mgPbylxs7kBUxHtD8256up+HjLaDFfXScKJQyil+SWXSvhAtT7XHo+yTVlpB81PGmHP8oLSQ=="],
 
-    "tla": ["tla@0.0.22", "", { "dependencies": { "@typescript/typescript6": "6.0.2" }, "bin": { "tla": "dist/cli.js" } }, "sha512-uQfnqeSJRuQrx47RytYnSRiyPpDk0AaV0y92c1+YB8H1eFX+PufhAMy5bCsnuogHrEtKE10LThpQFSq4l+pRKg=="],
+    "tla": ["tla@0.0.21", "", { "dependencies": { "@typescript/typescript6": "6.0.2" }, "bin": { "tla": "dist/cli.js" } }, "sha512-vmzP/ZvGT12kASkjLk9ekMPXAxtpeFPEiAbWFqliZBJ7eutYYd3IhJckLbsg3AdwNgFQzFbIIvfdNNqJPVHZmg=="],
 
     "to-regex-range": ["to-regex-range@5.0.1", "", { "dependencies": { "is-number": "^7.0.0" } }, "sha512-65P7iz6X5yEr1cwcgvQxbbIw7Uk3gOy5dIdtZ4rDveLqhrdJP+Li/Hx6tyK0NEb+2GCyneCMJiGqrADCSNk8sQ=="],
 

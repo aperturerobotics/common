@@ -12,7 +12,8 @@
 // resolve under Node, and it refuses to compile under Bun.
 //
 // A model tagged @refines fails when this tla compiles no property for the tag,
-// since tla 0.0.22 ignores the tag and would pass the model unchecked.
+// since tla 0.0.21 and 0.0.22 ignore the tag and would pass the model
+// unchecked.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -72,8 +73,7 @@ export async function checkTsModel(
       config: spec.config,
       loadModule: spec.loadModule,
       preparedModules: spec.preparedModules,
-      learnKeys: spec.learnKeys,
-      answerHost: spec.answerHost,
+      learnEvalSource: spec.learnEvalSource,
       workers,
       onPrint: () => {},
     })

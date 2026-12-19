@@ -204,7 +204,8 @@ A model written in TypeScript, `Foo.tla.ts`, is checked by tla-ts: top-level
 `let` bindings are the state, exported functions the actions and exported
 predicates the invariants. It can import the real code under test, such as a
 reducer, which runs inside the check, so a change to that code that breaks a
-rule fails the model. The file is its own config. A function tagged
+rule fails the model. The file is its own config. Its imports must resolve
+under Node's resolver, which ignores tsconfig `paths`. A function tagged
 `@refines ./Foo.tla` maps the model's state onto that spec's variables; a tla
 release that compiles no check for the tag fails the model rather than passing
 it unchecked.
