@@ -14,6 +14,7 @@ import {
   findModels,
   judgedMutants,
   mutantsOf,
+  unexplainedDeadlockOff,
 } from './check.js'
 
 // checkOptions records the options of each tla-ts check, which still runs.
@@ -248,6 +249,41 @@ describe('aptre-tla', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('refuses deadlock checking off unless the config says why', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aptre-tla-'))
+    try {
+      fs.cpSync(path.join(testdata, 'reach'), dir, { recursive: true })
+      const model = {
+        spec: path.join(dir, 'Reach.tla'),
+        config: path.join(dir, 'Reach.cfg'),
+      }
+      const explained = fs.readFileSync(model.config, 'utf8')
+      expect(explained).toMatch(/^\\\* deadlock: /m)
+      expect(await checkModel(model)).toMatchObject({ ok: true, states: 3 })
+      // Without the reason the model fails unchecked, naming the fix.
+      const bare = explained.replace(/^\\\*.*\n/gm, '')
+      fs.writeFileSync(model.config, bare)
+      const refused = await checkModel(model)
+      expect(refused).toMatchObject({ ok: false, rule: 'deadlock', states: 0 })
+      expect(refused.error).toMatch(/needs a \\\* deadlock: <reason> line/)
+      // With deadlock checking left on the search runs, and here finds the
+      // stop after shipping.
+      fs.writeFileSync(model.config, bare.replace(/^CHECK_DEADLOCK.*\n/m, ''))
+      const on = await checkModel(model)
+      expect(on.ok).toBe(false)
+      expect(on.states).toBeGreaterThan(0)
+      expect(on.status).not.toBe('error')
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+    // A PROPERTY catches the stops it rules out, so needs no reason.
+    expect(
+      unexplainedDeadlockOff('CHECK_DEADLOCK FALSE\nPROPERTY Progress\n'),
+    ).toBeUndefined()
+    expect(unexplainedDeadlockOff('CHECK_DEADLOCK TRUE\n')).toBeUndefined()
+    expect(unexplainedDeadlockOff('  CHECK_DEADLOCK FALSE\n')).toBeDefined()
   })
 
   it('fails a stale chart until it is redrawn', async () => {

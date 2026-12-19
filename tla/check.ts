@@ -31,6 +31,10 @@
 // a directory holding it, or the testdata directory or config itself. Runs
 // split by config, such as CI jobs, thus judge each mutant once between them.
 //
+// A config that sets CHECK_DEADLOCK FALSE and checks no PROPERTY fails
+// unchecked unless a line \* deadlock: <reason> says why a state with no next
+// step is fine, since such a config passes a model that can get stuck.
+//
 // Every result carries its state counts, so a baseline and a simpler design
 // can be compared over the same bounds; -json prints one object per result.
 
@@ -266,6 +270,10 @@ export async function checkModel(
   workers = 1,
   onProgress?: (progress: Progress) => void,
 ): Promise<ModelResult> {
+  const unexplained = unexplainedDeadlockOff(
+    fs.readFileSync(model.config, 'utf8'),
+  )
+  if (unexplained) return unchecked(model, 'deadlock', unexplained)
   const r = await checkSource(
     model,
     fs.readFileSync(model.spec, 'utf8'),
@@ -280,6 +288,42 @@ export async function checkModel(
     ok: false,
     rule: r.rule ?? 'chart',
     error: r.error ? `${r.error}\n${stale}` : stale,
+  }
+}
+
+// deadlockOff matches a config line that turns deadlock checking off, and
+// deadlockReason the comment that explains it, \* deadlock: <reason>.
+const deadlockOff = /^\s*CHECK_DEADLOCK\s+FALSE\b/m
+const deadlockReason = /^\\\* deadlock: \S/m
+// propertyLine matches a config line that checks a temporal property.
+const propertyLine = /^\s*PROPERT(Y|IES)\b/m
+
+// unexplainedDeadlockOff returns why a config may not be checked as written:
+// it turns deadlock checking off and checks no property, so a state where
+// nothing can happen passes unseen, and no \* deadlock: <reason> line says
+// why stopping is fine. It returns undefined for any other config. A config
+// with a PROPERTY is left to it: a liveness property catches a stop it rules
+// out. Config mutants are exempt, as they must break their expected rule.
+export function unexplainedDeadlockOff(config: string): string | undefined {
+  if (!deadlockOff.test(config) || propertyLine.test(config)) return undefined
+  if (deadlockReason.test(config)) return undefined
+  return 'CHECK_DEADLOCK FALSE with no PROPERTY needs a \\* deadlock: <reason> line saying why a state with no next step is fine, or a Done step that ends the run deliberately'
+}
+
+// unchecked returns the failed result of a model refused before its search,
+// breaking rule for the reason error gives.
+function unchecked(model: Model, rule: string, error: string): ModelResult {
+  return {
+    ...model,
+    ok: false,
+    ms: 0,
+    status: 'error',
+    states: 0,
+    generated: 0,
+    depth: 0,
+    collision: { calculated: 0 },
+    rule,
+    error,
   }
 }
 
@@ -422,16 +466,7 @@ export function unjudged(
   error: string,
 ): MutantResult {
   return {
-    ...model,
-    ok: false,
-    ms: 0,
-    status: 'error',
-    states: 0,
-    generated: 0,
-    depth: 0,
-    collision: { calculated: 0 },
-    rule: verdict === 'stale' ? 'stale' : 'error',
-    error,
+    ...unchecked(model, verdict === 'stale' ? 'stale' : 'error', error),
     mutant,
     verdict,
   }
@@ -516,7 +551,9 @@ it. A mutant prints kill when it broke that rule, MISS when it broke another,
 LIVE when it passed and ERROR when it checked nothing. A mutant is judged only
 in a run that checks its config: a Foo.mutants.json mutant when its config is
 among the models checked, a config mutant when a path names its spec, a
-directory holding it, or the mutant itself. Prints the
+directory holding it, or the mutant itself. A config that sets CHECK_DEADLOCK
+FALSE and checks no PROPERTY fails unless a line \\* deadlock: <reason> says
+why stopping is fine. Prints the
 state counts of every result, its calculated and observed chance of a
 fingerprint collision, and the shortest trace to each broken rule;
 TLA_MUTANT_TRACES=1 also prints each killing trace. chart writes the charts.
