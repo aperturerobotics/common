@@ -10,6 +10,9 @@
 //
 // tla-ts links the model's imports with Node's resolver, so an import must
 // resolve under Node, and it refuses to compile under Bun.
+//
+// A model tagged @refines fails when this tla compiles no property for the tag,
+// since tla 0.0.22 ignores the tag and would pass the model unchecked.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -52,10 +55,18 @@ export async function checkTsModel(
   const file = path.resolve(model.spec)
   let r: Awaited<ReturnType<typeof check>>
   try {
-    const spec = await compile({
-      source: fs.readFileSync(file, 'utf8'),
-      fileName: file,
-    })
+    const source = fs.readFileSync(file, 'utf8')
+    const spec = await compile({ source, fileName: file })
+    const ignored = refinements(source).filter(
+      (name) =>
+        !new RegExp(`^PROPERTY\\b.*\\b${name}\\b`, 'm').test(spec.config),
+    )
+    if (ignored.length > 0)
+      return failed(
+        'error',
+        'refines',
+        `this tla compiles no check for @refines on ${ignored.join(', ')}`,
+      )
     r = await check({
       source: spec.source,
       config: spec.config,
@@ -97,6 +108,16 @@ export async function checkTsModel(
     trace: v ? describeTsTrace(v.trace, v.loopStart, formatValue) : [],
     error: v?.message,
   }
+}
+
+// refinements returns the exported functions that source tags @refines. A tla
+// release that predates the tag compiles no property for it and would pass the
+// model without checking the refinement, so checkTsModel fails such a model
+// instead.
+function refinements(source: string): string[] {
+  const tagged =
+    /\/\*\*(?:(?!\*\/)[\s\S])*@refines\b(?:(?!\*\/)[\s\S])*\*\/\s*export\s+(?:const|function)\s+(\w+)/g
+  return [...source.matchAll(tagged)].map((m) => m[1])
 }
 
 // describeTsTrace renders each state of a trace as describeTrace does for an

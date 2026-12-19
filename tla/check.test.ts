@@ -88,14 +88,19 @@ describe('aptre-tla', () => {
     const dir = path.join(testdata, 'typescript')
     const models = [...findModels(dir)]
     expect(models.map((m) => path.basename(m.config))).toEqual([
+      'door-refines-shut.tla.ts',
       'door-stays-shut.tla.ts',
       'door.tla.ts',
     ])
     expect(models.every((m) => m.spec === m.config)).toBe(true)
-    expect(mutantsOf(models[1].spec)).toEqual([])
-    const door = await checkModel(models[1])
+    expect(mutantsOf(models[2].spec)).toEqual([])
+    const door = await checkModel(models[2])
     expect(door).toMatchObject({ ok: true, status: 'ok', states: 3 })
-    const shut = await checkModel(models[0])
+    // The door opens, so it does not refine Shut.tla: a tla that checks the
+    // refinement fails it, and one that ignores @refines must not pass it.
+    const refines = await checkModel(models[0])
+    expect(refines.ok).toBe(false)
+    const shut = await checkModel(models[1])
     expect(shut).toMatchObject({ ok: false, rule: 'staysShut' })
     expect(shut.trace?.map((l) => l.split(':')[0])).toEqual([
       '1. Init',
