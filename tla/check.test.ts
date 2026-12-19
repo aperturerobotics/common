@@ -99,6 +99,34 @@ describe('aptre-tla', () => {
     })
   })
 
+  it('walks random behaviours under simulate and still fails a broken rule', async () => {
+    const byName = (name: string) =>
+      [...findModels(testdata)].find((m) => path.basename(m.config) === name)!
+    const sim = { num: 50, seed: 7 }
+    // A simulation that breaks nothing is not a pass of every state: it
+    // reports its behaviours and seed, and no state count.
+    const worker = await checkModel(
+      byName('Worker.cfg'),
+      undefined,
+      1,
+      undefined,
+      sim,
+    )
+    expect(worker).toMatchObject({
+      ok: true,
+      states: 0,
+      simulated: { traces: 50, seed: 7 },
+    })
+    const broken = await checkModel(
+      byName('ChallengeCard-shared-buttons.cfg'),
+      undefined,
+      1,
+      undefined,
+      sim,
+    )
+    expect(broken).toMatchObject({ ok: false, rule: 'EveryButtonWorks' })
+  })
+
   it('kills each listed mutant and fails one that survives or goes stale', async () => {
     const spec = path.join(testdata, 'worker', 'Worker.tla')
     const verdicts: Record<string, string> = {}

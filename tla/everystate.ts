@@ -35,6 +35,11 @@ export interface EsResult {
   depth?: number
   loopTo?: number
   trace?: EsStep[]
+  // mode is simulate for a -simulate run, which also reports the behaviours
+  // it walked and the seed that repeats them; distinct and queue are -1.
+  mode?: string
+  traces?: number
+  seed?: number
 }
 
 // EsRun is one finished run: its exit code, the parsed result when it printed
@@ -58,6 +63,10 @@ export interface EsOptions {
   limitMiB?: number
   // onTick is called every 60 s while the run lasts, with the elapsed ms.
   onTick?: (ms: number) => void
+  // simulate, when set, walks this many random behaviours of at most 100
+  // steps instead of searching every state, from seed when it is set and a
+  // random seed otherwise.
+  simulate?: { num: number; seed?: number }
 }
 
 // everystateBinary returns the binary to run: EVERYSTATE_BINARY when set,
@@ -99,6 +108,11 @@ export function runEverystate(options: EsOptions): Promise<EsRun> {
     path.resolve(options.config),
   ]
   if (options.limitMiB !== undefined) args.push(`-Xmx${options.limitMiB}m`)
+  if (options.simulate) {
+    args.push('-simulate', `num=${options.simulate.num}`)
+    if (options.simulate.seed !== undefined)
+      args.push('-seed', String(options.simulate.seed))
+  }
   args.push(path.basename(options.spec))
   return new Promise((resolve, reject) => {
     const child = spawn(everystateBinary(), args, {

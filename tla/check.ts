@@ -90,6 +90,18 @@ export interface ModelResult extends Model {
   trace?: string[]
   // error is the message of a model that could not be checked.
   error?: string
+  // simulated is set for a -simulate run: the behaviours it walked and the
+  // seed that repeats them. A simulated model that broke no rule is sim, not
+  // pass, since it saw only those behaviours; states is 0, as a simulation
+  // keeps no set of states.
+  simulated?: { traces: number; seed: number }
+}
+
+// Simulate asks for num random behaviours instead of a search of every state,
+// from seed when it is set.
+export interface Simulate {
+  num: number
+  seed?: number
 }
 
 // Progress is how long a search has run, reported every 60 s while it runs:
@@ -256,17 +268,28 @@ function describeTrace(trace: EsStep[], loopTo?: number): string[] {
 // chart is current. A model the checker cannot check, such as one whose config names
 // a rule that depends on no variable, is reported as failed with its error
 // rather than thrown. onProgress is called every 60 s while the search runs.
+// Given simulate, it walks random behaviours instead and leaves the chart
+// unchecked.
 export async function checkModel(
   model: Model,
   shared = sharedModulesDir(),
   workers = 1,
   onProgress?: (progress: Progress) => void,
+  simulate?: Simulate,
 ): Promise<ModelResult> {
   const unexplained = unexplainedDeadlockOff(
     fs.readFileSync(model.config, 'utf8'),
   )
   if (unexplained) return unchecked(model, 'deadlock', unexplained)
-  const r = await checkSource(model, undefined, shared, workers, onProgress)
+  const r = await checkSource(
+    model,
+    undefined,
+    shared,
+    workers,
+    onProgress,
+    simulate,
+  )
+  if (simulate) return r
   const stale = await staleChart(model)
   if (stale === undefined) return r
   return {
@@ -322,6 +345,7 @@ async function checkSource(
   shared: string,
   workers: number,
   onProgress?: (progress: Progress) => void,
+  simulate?: Simulate,
 ): Promise<ModelResult> {
   const loadModule = moduleLoader(model.spec, shared)
   const start = performance.now()
@@ -360,6 +384,7 @@ async function checkSource(
       workers,
       limitMiB: limit > 0 ? Math.floor(limit) : undefined,
       onTick: onProgress && ((ms) => onProgress({ ms })),
+      simulate,
     })
   } catch (err) {
     return failed(
@@ -384,7 +409,7 @@ async function checkSource(
       'error',
       explain(message || `everystate exited with code ${run.code}`),
     )
-  const states = j.distinct ?? 0
+  const states = Math.max(j.distinct ?? 0, 0)
   const generated = j.generated ?? 0
   const r = {
     ...model,
@@ -394,6 +419,9 @@ async function checkSource(
     generated,
     depth: j.depth ?? 0,
     collision: collisionOf(states, generated),
+    ...(j.mode === 'simulate'
+      ? { simulated: { traces: j.traces ?? 0, seed: j.seed ?? 0 } }
+      : {}),
   }
   if (run.code === 0 && j.status === 'ok') return { ...r, ok: true }
   const text = source ?? fs.readFileSync(model.spec, 'utf8')
@@ -545,7 +573,7 @@ export function judgedMutants(spec: string, checked: Set<string>): Mutant[] {
   })
 }
 
-const usage = `usage: aptre-tla [-json] [-workers N] [path...]
+const usage = `usage: aptre-tla [-json] [-workers N] [-simulate N [-seed N]] [path...]
        aptre-tla chart [path...]
 
 Checks every TLA+ spec with a .cfg beside it under each path (default: the
@@ -564,6 +592,11 @@ why stopping is fine. Prints the
 state counts of every result, its calculated and observed chance of a
 fingerprint collision, and the shortest trace to each broken rule;
 TLA_MUTANT_TRACES=1 also prints each killing trace. chart writes the charts.
+
+-simulate N walks N random behaviours of at most 100 steps for each config
+instead of every state, a quick smoke check before a long exhaustive run. It
+prints sim, never pass, for a config that broke no rule, with the seed that
+repeats the run; -seed N picks the seed. It judges no mutant and no chart.
 
 A search that runs past a minute prints a progress line to stderr every 60 s
 naming it and its running time. SIGINT and SIGTERM stop the checker too.
@@ -604,8 +637,17 @@ function printResult(
     )
     return
   }
-  const verdict = mutant ? r.verdict : r.ok ? 'pass' : 'FAIL'
-  const stats = `${String(r.states).padStart(7)} states ${String(r.depth).padStart(3)} deep ${r.ms.toFixed(0).padStart(6)} ms  collision ${formatCollision(r.collision)}`
+  const verdict = mutant
+    ? r.verdict
+    : !r.ok
+      ? 'FAIL'
+      : r.simulated
+        ? 'sim'
+        : 'pass'
+  const sim = !mutant && r.simulated
+  const stats = sim
+    ? `${String(sim.traces).padStart(7)} traces ${String(r.depth).padStart(3)} deep ${r.ms.toFixed(0).padStart(6)} ms  seed ${sim.seed}`
+    : `${String(r.states).padStart(7)} states ${String(r.depth).padStart(3)} deep ${r.ms.toFixed(0).padStart(6)} ms  collision ${formatCollision(r.collision)}`
   const want =
     mutant && r.verdict !== 'kill' && r.mutant.expect
       ? `  want ${r.mutant.expect}`
@@ -625,6 +667,8 @@ async function main(args: string[]): Promise<number> {
   if (args[0] === 'chart') return writeCharts(args.slice(1))
   let json = false
   let workers = 1
+  let simulate: Simulate | undefined
+  let seed: number | undefined
   const targets: string[] = []
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
@@ -634,15 +678,25 @@ async function main(args: string[]): Promise<number> {
     }
     if (a === '-json') json = true
     else if (a === '-workers') workers = Number(args[++i])
+    else if (a === '-simulate') simulate = { num: Number(args[++i]) }
+    else if (a === '-seed') seed = Number(args[++i])
     else if (a.startsWith('-')) return usageError(`unknown flag ${a}`)
     else if (!fs.existsSync(a)) return usageError(`no such path: ${a}`)
     else targets.push(a)
   }
   if (!Number.isInteger(workers) || workers < 1)
     return usageError('-workers takes a positive integer')
+  if (simulate && !(Number.isInteger(simulate.num) && simulate.num > 0))
+    return usageError('-simulate takes a positive integer')
+  if (seed !== undefined) {
+    if (!simulate) return usageError('-seed needs -simulate')
+    if (!Number.isSafeInteger(seed) || seed < 0)
+      return usageError('-seed takes a non-negative integer')
+    simulate.seed = seed
+  }
   const limit = Number(process.env.TLA_LIMIT_MIB ?? Infinity)
   if (!(limit > 0)) return usageError('TLA_LIMIT_MIB takes a positive number')
-  return checkAll(sharedModulesDir(), workers, json, targets)
+  return checkAll(sharedModulesDir(), workers, json, targets, simulate)
 }
 
 // ticker prints a line to stderr every 60 s while the check of name runs, so
@@ -651,12 +705,14 @@ const ticker = (name: string) => (p: Progress) =>
   console.error(`progress  ${name}  ${(p.ms / 1000).toFixed(0)}s`)
 
 // checkAll checks every Model and mutant under targets and prints one line
-// per result.
+// per result. Given simulate, it walks random behaviours of each Model and
+// judges no mutant.
 async function checkAll(
   shared: string,
   workers: number,
   json: boolean,
   targets: string[],
+  simulate?: Simulate,
 ): Promise<number> {
   let failed = 0
   let count = 0
@@ -700,7 +756,7 @@ async function checkAll(
       checked.add(path.resolve(model.config))
       if (!byConfig) whole.add(model.spec)
       const name = path.relative('.', model.config)
-      const r = await checkModel(model, shared, workers, ticker(name))
+      const r = await checkModel(model, shared, workers, ticker(name), simulate)
       printResult(json, r, name)
       if (!r.ok) failed++
     }
@@ -708,6 +764,10 @@ async function checkAll(
       return usageError(`${target} has no Foo.cfg beside its Foo.tla`)
   }
   let mutants = 0
+  if (simulate) {
+    if (!json) console.log(`${count} model(s) simulated, ${failed} failed`)
+    return failed ? 1 : 0
+  }
   for (const spec of specs) {
     if (whole.has(spec)) addConfigMutants(configMutantsOf(path.resolve(spec)))
     for (const mutant of judgedMutants(spec, checked)) {

@@ -194,6 +194,12 @@ naming it and its running time; SIGINT and SIGTERM stop the checker too.
 `EVERYSTATE_BINARY` names a checker binary to run instead of the one the
 `everystate` package ships for the platform.
 
+`aptre-tla -simulate N` walks N random behaviours of each config instead of
+every state, a smoke check that takes seconds on specs whose full check needs a
+build host. A config that breaks no rule prints `sim`, never `pass`, with the
+seed that repeats the run; `-seed N` picks it. A simulation judges no mutant
+and no chart.
+
 ## How It Works
 
 The `aptre` tool orchestrates code generation using embedded WebAssembly:
