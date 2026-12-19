@@ -86,9 +86,9 @@
   },
   "dependencies": {
     "@aptre/protobuf-es-lite": "1.2.6",
-    "everystate": "0.4.9",
+    "everystate": "0.4.13",
     "starpc": "^0.52.3",
-    "tla": "0.0.21",
+    "tla": "0.0.22",
     "vitest": "^5.1.0"
   },
   "resolutions": {

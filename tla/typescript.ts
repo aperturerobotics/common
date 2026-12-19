@@ -61,7 +61,8 @@ export async function checkTsModel(
       config: spec.config,
       loadModule: spec.loadModule,
       preparedModules: spec.preparedModules,
-      learnEvalSource: spec.learnEvalSource,
+      learnKeys: spec.learnKeys,
+      answerHost: spec.answerHost,
       workers,
       onPrint: () => {},
     })
