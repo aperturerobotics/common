@@ -9,8 +9,9 @@ import (
 )
 
 var testCmd = &cli.Command{
-	Name:  "test",
-	Usage: "Run go test",
+	Name:      "test",
+	Usage:     "Run go test",
+	ArgsUsage: "[-- go test arguments]",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:    "project-dir",

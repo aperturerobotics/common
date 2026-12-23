@@ -19,8 +19,9 @@ var releaseCmd = &cli.Command{
 }
 
 var releaseRunCmd = &cli.Command{
-	Name:  "run",
-	Usage: "Run goreleaser release",
+	Name:      "run",
+	Usage:     "Run goreleaser release",
+	ArgsUsage: "[-- goreleaser arguments]",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:  "tools-dir",
@@ -44,8 +45,9 @@ var releaseRunCmd = &cli.Command{
 }
 
 var releaseBundleCmd = &cli.Command{
-	Name:  "bundle",
-	Usage: "Build release bundle (snapshot, no publish)",
+	Name:      "bundle",
+	Usage:     "Build release bundle (snapshot, no publish)",
+	ArgsUsage: "[-- goreleaser arguments]",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:  "tools-dir",
@@ -107,8 +109,9 @@ var releaseBundleCmd = &cli.Command{
 }
 
 var releaseBuildCmd = &cli.Command{
-	Name:  "build",
-	Usage: "Build release binaries (single target, snapshot)",
+	Name:      "build",
+	Usage:     "Build release binaries (single target, snapshot)",
+	ArgsUsage: "[-- goreleaser arguments]",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:  "tools-dir",
@@ -170,8 +173,9 @@ var releaseBuildCmd = &cli.Command{
 }
 
 var releaseCheckCmd = &cli.Command{
-	Name:  "check",
-	Usage: "Check goreleaser configuration",
+	Name:      "check",
+	Usage:     "Check goreleaser configuration",
+	ArgsUsage: "[-- goreleaser arguments]",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:  "tools-dir",

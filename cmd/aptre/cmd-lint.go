@@ -8,8 +8,9 @@ import (
 )
 
 var lintCmd = &cli.Command{
-	Name:  "lint",
-	Usage: "Run golangci-lint",
+	Name:      "lint",
+	Usage:     "Run golangci-lint",
+	ArgsUsage: "[-- golangci-lint arguments]",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:  "tools-dir",
@@ -65,8 +66,9 @@ func runLint(c *cli.Context) error {
 }
 
 var fixCmd = &cli.Command{
-	Name:  "fix",
-	Usage: "Run golangci-lint with --fix",
+	Name:      "fix",
+	Usage:     "Run golangci-lint with --fix",
+	ArgsUsage: "[-- golangci-lint arguments]",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:  "tools-dir",
