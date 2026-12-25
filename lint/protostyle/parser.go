@@ -675,7 +675,7 @@ func tokenizeProto(src []byte) []token {
 			start, sLine, sCol := i, line, col
 			advanceByte()
 			advanceByte()
-			for i+1 < n && !(src[i] == '*' && src[i+1] == '/') {
+			for i+1 < n && (src[i] != '*' || src[i+1] != '/') {
 				advanceByte()
 			}
 			if i+1 < n {
