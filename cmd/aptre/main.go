@@ -21,6 +21,7 @@ func main() {
 			cleanCmd,
 			depsCmd,
 			lintCmd,
+			protostyleCmd,
 			fixCmd,
 			testCmd,
 			formatCmd,
